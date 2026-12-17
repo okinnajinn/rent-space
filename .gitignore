@@ -1,0 +1,16 @@
+docs/input/
+TASK.md
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+backups/
+*.dump
+.local/
+dist/
+*.log
+.ruff_cache/
+qr.png

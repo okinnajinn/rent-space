@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · RentSpace</title><link rel="stylesheet" href="/static/style.css"><script defer src="/static/ui.js"></script></head>
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{% macro logo() %}<strong class="logo"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 28V9L16 3 29 9V28H20V15H12V28Z"/></svg>RentSpace</strong>{% endmacro %}
+{% macro messages() %}{% for m in get_flashed_messages() %}<p role="alert">{{m}}</p>{% endfor %}{% endmacro %}
+{% macro grid(key,items) %}
+<div class="grid"><table><thead><tr>{% for label in columns[key].values() %}<th>{{label}}</th>{% endfor %}
+{% set editable=g.edit and key in ['premises','tenants','users'] %}
+{% if editable %}<th>Действие</th>{% endif %}</tr></thead>
+<tbody>{% for row in items %}<tr>
+{% for k in columns[key] %}{% set x=row[k] %}<td>
+{% if key in ['near','contracts'] and k=='number' %}<a href="/contracts/{{row.id}}?at={{at}}">{{ x }}</a>
+{% elif k=='contract' and row.contract_id is defined %}<a href="/contracts/{{row.contract_id}}?at={{at}}">{{x}}</a>
+{% elif k=='period' %}{{x.strftime('%m.%Y')}}
+{% elif k=='status' %}<span class="pill {{'warn' if x in ['Просрочено','Ремонт','Заблокирован'] else ''}}">{{x}}</span>
+{% else %}{{x|fmt}}{% endif %}</td>{% endfor %}
+{% if editable %}<td>{% if key!='users' or row.id!=g.user.id %}<a href="/{{key}}/{{row.id}}/edit">Изменить</a>{% else %}Ваш профиль{% endif %}</td>{% endif %}
+</tr>{% else %}<tr><td colspan="12">Нет записей по заданным условиям</td></tr>{% endfor %}</tbody></table></div>
+{% endmacro %}
+<body>
+{% if section=='login' %}
+<main class="login"><form method="post" class="panel stack">{{logo()}}<h1>{{title}}</h1>{{messages()}}{{csrf()}}
+<label>Логин<input required name="login" autofocus autocomplete="username"></label>
+<label>Пароль<input required type="password" name="password" autocomplete="current-password"></label><button>Войти</button></form></main>
+{% else %}
+<header>{{logo()}}<span>{{g.user.login}} · {{g.user.name}}</span><form action="/logout" method="post">{{csrf()}}<button class="light">Выйти</button></form></header>
+<div class="shell"><nav><a href="/" class="{{'active' if section=='home'}}">Обзор</a>
+{% for k,v in nav.items() if g.admin or k not in ['users','audit'] %}<a class="{{'active' if section==k}}" href="/{{k}}">{{v}}</a>{% endfor %}</nav>
+<main><div class="line"><h1>{{title}}</h1>
+{% if fields or c %}<a href="/{{section}}">Вернуться в реестр</a>
+{% elif g.edit and section in actions %}<a class="btn" href="/{{section}}/new">＋ {{ actions[section] }}</a>
+{% elif section=='home' %}<span>{{today|fmt}}</span>{% endif %}</div>
+{{messages()}}
+{% if fields %}
+<form class="panel stack" method="post">{{csrf()}}
+{% if old and section=='contracts' %}<b>{{old.number}} · {{old.start_date|fmt}} — {{old.end_date|fmt}}</b>{% if kind=='extend' %}Новый срок начинается {{old.end_date|fmt}}{% endif %}{% endif %}
+<small>* Обязательные поля{% if old and section=='users' %}. Оставьте пароль пустым, чтобы сохранить текущий{% endif %}</small>
+{% for key,label in fields.items() %}<label>{{label}} {{'*' if key not in optional}}
+{% if key in options %}<select name="{{key}}" {{'required' if key not in optional}}>
+{% if key.endswith('_id') %}<option value="">{{'Выберите из списка' if options[key] else 'Нет доступных записей'}}</option>{% endif %}
+{% for id,name in options[key] %}<option value="{{id}}" {{'selected' if values.get(key)|string==id|string}}>{{name}}</option>{% endfor %}</select>
+{% else %}<input type="{{'date' if key.endswith('_date') or key=='paid_at' else 'month' if key=='period' else key if key in ['password','email'] else 'number' if key=='floor' else 'text'}}" name="{{key}}" value="{{values.get(key) or '' if key!='password' else ''}}" {{'required' if key not in optional}} {% if key=='password' %}autocomplete="new-password"{% endif %}>
+{% endif %}</label>{% endfor %}
+<button {{'data-confirm' if kind=='stop'}}>Сохранить</button></form>
+{% elif c %}
+<div class="panel"><h2>{{c.name}} · {{c.room}}</h2><p>{{c.status}} · {{c.start_date|fmt}} — {{c.end_date|fmt}} (конец не включается)</p>
+<p>{{c.area_snapshot|fmt}} м² × {{c.rate|fmt}} ₽/м² в месяц</p>
+{% if c.original_end_date!=c.end_date %}<p>Досрочное прекращение. Первоначальное окончание {{c.original_end_date|fmt}}</p>{% endif %}
+{% for r in related %}<p>{{'Предыдущий договор' if r.id==c.previous_id else 'Продление'}} <a href="/contracts/{{r.id}}">{{r.number}}</a> · {{r.start_date|fmt}} — {{r.end_date|fmt}}</p>{% endfor %}
+{% if g.edit %}<div class="line">{% if c.original_end_date==c.end_date and not related|selectattr('previous_id','equalto',c.id)|list %}<a href="/contracts/{{c.id}}/extend">Продлить</a><a href="/contracts/{{c.id}}/stop">Прекратить досрочно</a>{% endif %}<a class="btn" href="/accruals/new?contract_id={{c.id}}">Создать начисление</a></div>{% endif %}</div>
+<form class="filters"><label>Остаток на<input type="date" name="at" value="{{at}}" required></label><button>Показать</button></form>
+<h2>К оплате {{charges|sum(attribute='balance')|fmt}} ₽</h2>{{grid('accruals',charges)}}
+{% for a in charges %}<p>{{a.period.strftime('%m.%Y')}} · {{a.area_snapshot|fmt}} м² × {{a.rate|fmt}} ₽ × {{a.days}} / {{a.month_days}} = {{a.amount|fmt}} ₽</p>{% endfor %}
+{% elif section in ['home','reports'] %}
+{% if section=='reports' %}<form class="filters"><label>Платежи с<input type="date" name="start" value="{{start}}" required></label><label>По дату отчёта<input type="date" name="at" value="{{at}}" required></label><button>Сформировать</button></form>{% endif %}
+<div class="cards">{% for label in ['Всего помещений','Свободно','В аренде','Задолженность'] %}
+<a class="panel metric" href="{{'/accruals?at=' if loop.last else '/premises?at='}}{{at}}{% if loop.index in (2,3) %}&status={{label|urlencode}}{% endif %}">{{label}}<b>{{counts[loop.index0]|fmt}}{{' ₽' if loop.last}}</b></a>{% endfor %}</div>
+<p>Начислено по {{at|fmt}} включительно — {{charges|sum(attribute='amount')|fmt}} ₽ · Просрочено — {{charges|selectattr('status','equalto','Просрочено')|sum(attribute='balance')|fmt}} ₽</p>
+{% if section=='home' %}<h2>Договоры с ближайшим окончанием</h2>{{grid('near',near)}}
+{% else %}<h2>Занятость на {{at|fmt}}</h2>{{grid('premises',rooms)}}<h2>Поступления за период · {{payments|sum(attribute='amount')|fmt}} ₽</h2>{{grid('payments',payments)}}<h2>Расчёты на {{at|fmt}}</h2>{{grid('accruals',charges)}}{% endif %}
+{% else %}
+<form class="filters"><label>Поиск<input type="search" name="q" value="{{request.args.get('q','')}}" placeholder="Поиск по реестру"></label>
+{% if states %}<label>Статус<select name="status"><option value="">Все</option>{% for s in states %}<option {{'selected' if request.args.get('status')==s}}>{{s}}</option>{% endfor %}</select></label>{% endif %}
+{% if section in ['contracts','premises','accruals','payments'] %}<label>На дату<input type="date" required name="at" value="{{at}}"></label>{% endif %}
+<button>Применить</button><a href="/{{section}}">Сбросить</a></form>{{grid(section,data)}}
+{% endif %}</main></div>{% endif %}</body></html>
