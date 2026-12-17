@@ -46,7 +46,15 @@ def start(port=None):
         with (cluster / "postgresql.conf").open("a") as out:
             print(f"\nlisten_addresses = '127.0.0.1'\nport = {port}", file=out)
     if not (cluster / "postmaster.pid").exists():
-        pg("pg_ctl", "-D", cluster, "-l", local / "server.log", "-w", "start")
+        # PostgreSQL must not retain the calling PowerShell pipeline handles.
+        with (local / "startup.log").open("ab") as log:
+            try:
+                pg(
+                    "pg_ctl", "-D", cluster, "-l", local / "server.log", "-w", "start",
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                )
+            except subprocess.CalledProcessError:
+                sys.exit("Ошибка запуска PostgreSQL. Проверьте .local/startup.log и .local/server.log")
     pg("pg_isready", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres")
 
 
