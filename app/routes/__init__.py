@@ -357,21 +357,17 @@ def form(section, id=None, op=None):
             log(db, g.user.id, title, table, result)
             db.commit()
             flash("Сохранено")
-            return redirect(
-                "/"
-                + section
-                + (
-                    f"/{result}"
-                    if section == "contracts"
-                    else (
-                        "?at=9999-12-31"
-                        if section in ("payments", "accruals")
-                        and (values.get("period", "") or values.get("paid_at", ""))
-                        > date.today().isoformat()
-                        else ""
-                    )
+            if section == "contracts":
+                return redirect(f"/contracts/{result}")
+            if section in ("payments", "accruals"):
+                at = (
+                    day(values["period"] + "-01")
+                    if section == "accruals"
+                    else day(values["paid_at"])
                 )
-            )
+                if at > date.today():
+                    return redirect(f"/{section}?at={at.isoformat()}")
+            return redirect(f"/{section}")
         except (ValueError, IntegrityError, DataError) as e:
             db.rollback()
             msg = "Проверьте формат и длину полей"

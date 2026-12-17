@@ -364,3 +364,31 @@ def test_leap_year(factory):
         c = contract(db, date(2024, 2, 29), date(2024, 3, 1))
         charge(db, c, date(2024, 2, 1), D)
         assert balance(db).amount == Decimal("2068.97")
+
+
+def test_future_registry_dates(client, factory):
+    start = date(date.today().year + 1, 4, 1)
+    with factory.begin() as db:
+        cid = contract(db, start, start + timedelta(days=30), "future")
+    login(client, "manager")
+    client.get("/")
+    response = post(
+        client,
+        "/accruals/new",
+        contract_id=str(cid),
+        period=start.strftime("%Y-%m"),
+        due_date=start.isoformat(),
+    )
+    assert response.location == f"/accruals?at={start}"
+    with factory() as db:
+        aid = one(db, "SELECT id FROM accruals WHERE contract_id=:i", i=cid).id
+    paid = start + timedelta(days=3)
+    response = post(
+        client,
+        "/payments/new",
+        accrual_id=str(aid),
+        paid_at=paid.isoformat(),
+        amount="100",
+    )
+    assert response.location == f"/payments?at={paid}"
+    assert "future" in client.get(response.location).text
