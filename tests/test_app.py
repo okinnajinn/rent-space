@@ -317,6 +317,14 @@ def test_snapshot(factory):
             stop(db, c, date(2026, 4, 20))
 
 
+def test_zero_record_id(client):
+    login(client, "manager")
+    client.get("/")
+    for path in ("/premises/0/edit", "/contracts/0/extend", "/contracts/0/stop"):
+        assert client.get(path).status_code == 404
+        assert post(client, path).status_code == 404
+
+
 def test_acceptance(client, factory):
     login(client, "manager")
     client.get("/")

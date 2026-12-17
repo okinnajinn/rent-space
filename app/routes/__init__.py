@@ -309,6 +309,8 @@ def submit(db, kind, f, id):
 @ui.route("/<section>/new", methods=["GET", "POST"])
 @ui.route("/<section>/<int:id>/<op>", methods=["GET", "POST"])
 def form(section, id=None, op=None):
+    if id == 0:
+        abort(404)
     if section not in tables or (
         op
         and not (
