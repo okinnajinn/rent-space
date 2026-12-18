@@ -1,4 +1,4 @@
-﻿import os, sys, secrets, subprocess, getpass
+import os, sys, secrets, subprocess, getpass
 from datetime import datetime
 from pathlib import Path
 import psycopg
@@ -45,7 +45,12 @@ def start(port=None):
         )
         with (cluster / "postgresql.conf").open("a") as out:
             print(f"\nlisten_addresses = '127.0.0.1'\nport = {port}", file=out)
-    if not (cluster / "postmaster.pid").exists():
+    # Let pg_ctl distinguish an active server from a stale PID file.
+    status = subprocess.run(
+        [str(local / "pgsql" / "bin" / "pg_ctl.exe"), "-D", cluster, "status"],
+        stdout=subprocess.DEVNULL,
+    )
+    if status.returncode == 3:
         # PostgreSQL must not retain the calling PowerShell pipeline handles.
         with (local / "startup.log").open("ab") as log:
             try:
