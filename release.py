@@ -1,4 +1,4 @@
-﻿"""Сборка из проверяемого списка исходников локального Git."""
+"""Сборка из проверяемого списка исходников локального Git."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -6,7 +6,7 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 from dotenv import dotenv_values
 
-target = Path("dist/RentSpace-1.0.0.zip")
+target = Path("dist/RentSpace-1.0.1.zip")
 target.parent.mkdir(exist_ok=True)
 names = (
     subprocess.check_output(["git", "ls-files", "-z"]).decode().strip("\0").split("\0")
