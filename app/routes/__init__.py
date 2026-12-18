@@ -94,6 +94,8 @@ def guard():
         return
     if not g.user:
         return redirect("/login")
+    if g.user.name not in {"Арендодатель", "Менеджер", "Администратор"}:
+        abort(403)
     g.admin = g.user.name == "Администратор"
     g.edit = g.admin or g.user.name == "Менеджер"
     if (request.view_args or {}).get("section") in ("users", "audit") and not g.admin:

@@ -10,13 +10,20 @@ def seed(factory=Session):
         db.execute(text("SELECT pg_advisory_xact_lock(27001)"))
         if one(db, "SELECT id FROM audit_logs WHERE action='Загрузка примера' LIMIT 1"):
             return
-        for role, login in enumerate(["viewer", "manager", "admin"], 1):
+        for name, login in [
+            ("Арендодатель", "landlord"),
+            ("Менеджер", "manager"),
+            ("Администратор", "admin"),
+        ]:
+            role = one(db, "SELECT id FROM roles WHERE name=:name", name=name)
+            if role is None:
+                raise SystemExit("Обновите схему командой python -m alembic upgrade head")
             admin = save(
                 db,
                 "users",
                 dict(
                     login=login,
-                    role_id=role,
+                    role_id=role.id,
                     password=os.environ[login.upper() + "_PASSWORD"],
                     is_active="1",
                 ),

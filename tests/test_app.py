@@ -1,4 +1,4 @@
-﻿from datetime import date, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -27,13 +27,12 @@ def factory(monkeypatch):
     with engine.begin() as conn:
         conn.execute(text("CREATE SCHEMA " + schema))
         conn.execute(text("SET LOCAL search_path TO " + schema))
-        for stmt in (
-            Path("migrations/versions/initial.sql")
-            .read_text(encoding="utf8")
-            .split(";")
-        ):
-            if stmt.strip():
-                conn.execute(text(stmt))
+        from alembic.config import Config
+        from alembic import command
+
+        config = Config("alembic.ini")
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
     scoped = engine.execution_options()
     from sqlalchemy import event
 
@@ -98,7 +97,7 @@ def login(client, user, password=None):
 
 
 def test_T01(client):
-    assert login(client, "viewer", "incorrect").status_code == 200
+    assert login(client, "landlord", "incorrect").status_code == 200
     assert client.get("/").location == "/login"
 
 
@@ -150,7 +149,7 @@ def test_T07(factory):
 
 
 def test_T08(client):
-    assert login(client, "viewer").status_code == 302
+    assert login(client, "landlord").status_code == 302
     assert client.get("/").status_code == 200
     for url in [
         "premises/new",
@@ -256,7 +255,7 @@ def test_F10(client, factory):
         post(
             client,
             "/users/1/edit",
-            login="viewer",
+            login="landlord",
             password="",
             role_id="2",
             is_active="1",
@@ -267,7 +266,7 @@ def test_F10(client, factory):
         assert get(db, "users", 1).role_id == 2
     assert client.get("/audit").status_code == 200
     post(client, "/logout")
-    login(client, "viewer")
+    login(client, "landlord")
     assert client.get("/contracts/new").status_code == 200
     assert client.get("/audit").status_code == 403
 
@@ -392,3 +391,51 @@ def test_future_registry_dates(client, factory):
     )
     assert response.location == f"/payments?at={paid}"
     assert "future" in client.get(response.location).text
+
+
+def test_landlord_read_access(client):
+    assert login(client, "landlord").status_code == 302
+    for url in (
+        "/",
+        "/premises",
+        "/tenants",
+        "/contracts",
+        "/contracts/1",
+        "/accruals",
+        "/payments",
+        "/reports",
+    ):
+        page = client.get(url)
+        assert page.status_code == 200 and "Арендодатель" in page.text
+        for action in (
+            "/new",
+            "/edit",
+            "/stop",
+            "/extend",
+            "/delete",
+            "/audit",
+            "/users",
+        ):
+            assert action not in page.text
+    for url in ("/premises/1/edit", "/tenants/new", "/contracts/1/stop", "/users/new"):
+        assert client.get(url).status_code == 403
+
+
+@pytest.mark.parametrize("role,allowed", [("manager", False), ("admin", True)])
+def test_staff_permissions(client, role, allowed):
+    assert login(client, role).status_code == 302
+    for url in (
+        "/premises/new",
+        "/tenants/new",
+        "/contracts/new",
+        "/contracts/1/extend",
+        "/accruals/new",
+        "/payments/new",
+        "/reports",
+    ):
+        assert client.get(url).status_code == 200
+    for url in ("/users", "/audit", "/users/new", "/users/1/edit"):
+        assert client.get(url).status_code == (200 if allowed else 403)
+    if not allowed:
+        for url in ("/users/new", "/users/1/edit"):
+            assert post(client, url, role_id="3").status_code == 403
